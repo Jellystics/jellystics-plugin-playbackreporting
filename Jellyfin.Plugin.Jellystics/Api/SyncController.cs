@@ -54,6 +54,8 @@ public class SyncController : ControllerBase
             meReachable = _link.Reachable,   // last health / relay result, null = not checked yet; false for unreachable and secretMismatch
             meError = _link.Error,   // null, "unreachable" or "secretMismatch" (Jellystics answered 401: re-push the link)
             meLinkedUrl = _link.LinkedUrl,   // url last pushed by Jellystics (never the override)
+            meInsecure = _link.IsInsecure,   // the URL in use is plain http (private network only)
+            meBlockedUrl = _link.BlockedUrl,   // a stored URL refused because it is public http: use https
             meSecretFingerprint = _link.SecretFingerprint,   // first 16 hex of SHA-256(secret); the secret itself is never returned
         });
     }

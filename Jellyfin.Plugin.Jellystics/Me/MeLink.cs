@@ -86,8 +86,62 @@ public sealed class MeLink
         if (!Uri.TryCreate(value.Trim(), UriKind.Absolute, out var uri)) return null;
         if (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps) return null;
         if (string.IsNullOrEmpty(uri.Host) || !string.IsNullOrEmpty(uri.UserInfo) || !string.IsNullOrEmpty(uri.Query) || !string.IsNullOrEmpty(uri.Fragment)) return null;
+        if (uri.Scheme == Uri.UriSchemeHttp && !IsPrivateHost(uri.Host)) return null;
         return uri.GetLeftPart(UriPartial.Path).TrimEnd('/');
     }
+
+    private static string RejectionMessage(string? url) =>
+        Uri.TryCreate(url?.Trim(), UriKind.Absolute, out var u) && u.Scheme == Uri.UriSchemeHttp && !IsPrivateHost(u.Host)
+            && string.IsNullOrEmpty(u.UserInfo) && string.IsNullOrEmpty(u.Query) && string.IsNullOrEmpty(u.Fragment)
+            ? InsecureUrlMessage
+            : "url must be an absolute http or https URL without query or credentials";
+
+    /// <summary>Shown when an http:// URL targets something other than a private network address.</summary>
+    public const string InsecureUrlMessage =
+        "plain http is only allowed for private network addresses (localhost, 10.x, 172.16-31.x, 192.168.x, single-label or .local host names): use https";
+
+    /// <summary>
+    /// True when <paramref name="host"/> is on a network the admin controls: localhost, a loopback / private / link-local
+    /// IP, a single-label name (docker service, LAN host) or a *.local name. Plain http is accepted for these only.
+    /// </summary>
+    public static bool IsPrivateHost(string host)
+    {
+        host = host.Trim().TrimStart('[').TrimEnd(']').TrimEnd('.');
+        if (host.Length == 0) return false;
+        if (IPAddress.TryParse(host, out var ip)) return IsPrivateAddress(ip);
+        if (host.Equals("localhost", StringComparison.OrdinalIgnoreCase) || host.EndsWith(".localhost", StringComparison.OrdinalIgnoreCase)) return true;
+        return !host.Contains('.') || host.EndsWith(".local", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static bool IsPrivateAddress(IPAddress ip)
+    {
+        if (ip.IsIPv4MappedToIPv6) ip = ip.MapToIPv4();
+        if (IPAddress.IsLoopback(ip)) return true;
+        var b = ip.GetAddressBytes();
+        if (b.Length == 4)
+        {
+            return b[0] == 10
+                || (b[0] == 172 && b[1] is >= 16 and <= 31)
+                || (b[0] == 192 && b[1] == 168)
+                || (b[0] == 169 && b[1] == 254);
+        }
+
+        return ip.IsIPv6LinkLocal || ip.IsIPv6SiteLocal || (b[0] & 0xFE) == 0xFC;
+    }
+
+    /// <summary>Gets a stored URL (override or pushed) that is now refused, e.g. a public http:// one saved by an older version; null when none.</summary>
+    public string? BlockedUrl
+    {
+        get
+        {
+            foreach (var raw in new[] { _settings.UrlOverride, _settings.Url })
+                if (!string.IsNullOrWhiteSpace(raw) && NormalizeUrl(raw) is null) return raw;
+            return null;
+        }
+    }
+
+    /// <summary>Gets a value indicating whether the URL in use is plain http (allowed only on a private network).</summary>
+    public bool IsInsecure => EffectiveUrl.StartsWith("http://", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>Maps an upstream status to a link state: 2xx OK, 401 secret mismatch, 3xx unreachable; null = says nothing about the link.</summary>
     public static MeLinkState? Classify(HttpStatusCode status) => (int)status switch
@@ -102,7 +156,7 @@ public sealed class MeLink
     public string? Save(string? url, string? secret)
     {
         var normalized = NormalizeUrl(url);
-        if (normalized is null) return "url must be an absolute http or https URL without query or credentials";
+        if (normalized is null) return RejectionMessage(url);
         if (string.IsNullOrWhiteSpace(secret) || secret.Length < MinSecretLength || secret.Length > MaxSecretLength || secret.Any(char.IsWhiteSpace))
             return $"secret must be {MinSecretLength} to {MaxSecretLength} characters without spaces";
         _settings.SaveLink(normalized, secret);
@@ -119,7 +173,7 @@ public sealed class MeLink
         }
 
         var normalized = NormalizeUrl(url);
-        if (normalized is null) return "url must be an absolute http or https URL without query or credentials";
+        if (normalized is null) return RejectionMessage(url);
         _settings.SaveOverride(normalized);
         return null;
     }
