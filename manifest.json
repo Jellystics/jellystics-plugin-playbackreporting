@@ -9,6 +9,14 @@
     "imageUrl": "https://raw.githubusercontent.com/Jellystics/jellystics-plugin-playbackreporting/master/assets/logo.png",
     "versions": [
       {
+        "checksum": "1b3e70f1e8a13dda91fd4f5cf32faded",
+        "version": "0.3.0.0",
+        "targetAbi": "10.11.0.0",
+        "sourceUrl": "https://github.com/Jellystics/jellystics-plugin-playbackreporting/releases/download/v0.3.0.0/Jellyfin.Plugin.Jellystics-v0.3.0.0.zip",
+        "timestamp": "2026-12-20T13:04:57Z",
+        "changelog": "- New release v0.3.0.0"
+      },
+      {
         "checksum": "26fd707ec0af6853c791e237f3231eb2",
         "version": "0.2.1.0",
         "targetAbi": "10.11.0.0",
