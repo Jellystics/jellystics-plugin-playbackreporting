@@ -29,6 +29,11 @@ export default function (view) {
       meStatus.textContent = "Loading...";
       return;
     }
+    if (lastInfo.meBlockedUrl) {
+      meStatus.textContent = "BLOCKED: " + lastInfo.meBlockedUrl + " uses plain http on a public address. Use an https URL " +
+        "(set the URL override below, or give Jellystics an https address); plain http is only accepted on a private network.";
+      return;
+    }
     if (!lastInfo.meLinked) {
       meStatus.textContent = "Not linked: Jellystics has not pushed its address yet (it does on its next plugin sync).";
       return;
@@ -47,7 +52,8 @@ export default function (view) {
     } else {
       state = "reachability being checked";
     }
-    meStatus.textContent = "Linked to " + target + " / " + state;
+    const warning = lastInfo.meInsecure ? " / WARNING: plain http (private network only), use https if Jellystics is not on a trusted LAN" : "";
+    meStatus.textContent = "Linked to " + target + " / " + state + warning;
   }
 
   function renderStatus(s) {
@@ -154,7 +160,7 @@ export default function (view) {
   async function saveOverride() {
     const override = meUrlOverride.value.trim();
     if (override && !isHttpUrl(override)) {
-      Dashboard.alert({ message: "The Jellystics URL override must be an absolute http or https URL.", title: "Error" });
+      Dashboard.alert({ message: "The Jellystics URL override must be an absolute https URL (http is only accepted for private network addresses).", title: "Error" });
       return;
     }
     Dashboard.showLoadingMsg();
