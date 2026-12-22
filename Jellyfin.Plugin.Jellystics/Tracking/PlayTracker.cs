@@ -8,6 +8,10 @@ public sealed class PlayTracker
 {
     public const long PositionSlackMs = 2000;
     public const long SeekThresholdMs = 5000;
+    /// <summary>Fastest playback speed offered by clients (2x), with room for report jitter.</summary>
+    public const double MaxPlaybackSpeed = 2.2;
+    private const double SpeedTolerance = 0.2;
+    private const long MinSpeedSampleMs = 4000;   // shorter intervals are too noisy to tell a speed
     private const long TicksPerMs = 10_000;
 
     private readonly List<object> _streamChanges = new();
@@ -16,6 +20,8 @@ public sealed class PlayTracker
     private DateTimeOffset _lastAt;
     private long? _lastPos;
     private DateTimeOffset _lastPosAt;
+    private double _speed = 1;   // deduced from the reports: clients do not send their playback speed
+    private (double Speed, long SkippedMs)? _suspect;   // last interval counted as a skip that a speed change would explain
 
     public PlayTracker(PlayRecord record, PlayEvent start)
     {
@@ -55,13 +61,8 @@ public sealed class PlayTracker
             Record.PausedMs += dt;
         }
 
-        if (dp is { } d && !e.IsAutomated)
-        {
-            // Expected advance since the last known position: real time while playing, nothing while paused.
-            var expected = IsPlaying ? (long)(at - _lastPosAt).TotalMilliseconds : 0;
-            if (d > expected + SeekThresholdMs) { Record.SeekCount++; Record.SkippedMs += d - expected; }
-            else if (d < -SeekThresholdMs) { Record.SeekCount++; }
-        }
+        // What playback explains since the last known position: real time while playing, nothing while paused.
+        if (dp is { } d && !e.IsAutomated) CountSeek(d, IsPlaying ? (long)(at - _lastPosAt).TotalMilliseconds : 0);
 
         // Clients often pause right before stopping: that is not a user pause.
         if (IsPlaying && e.IsPaused && e.Kind != PlayEventKind.Stop) Record.PauseCount++;
@@ -79,6 +80,37 @@ public sealed class PlayTracker
         {
             Record.PlayedToCompletion = e.PlayedToCompletion;
             CloseAt(at);
+        }
+    }
+
+    /// <summary>
+    /// Counts a seek when the position <paramref name="moved"/> differently from what <paramref name="elapsed"/> ms of playback
+    /// explain. A faster advance repeated at the same ratio is the playback speed: the first such interval, counted as a skip,
+    /// is then taken back (two identical small skips in consecutive reports are taken for a speed too).
+    /// </summary>
+    private void CountSeek(long moved, long elapsed)
+    {
+        var suspect = _suspect;
+        _suspect = null;
+        double? speed = elapsed >= MinSpeedSampleMs ? (double)moved / elapsed : null;
+        if (moved >= 0 && speed < _speed - SpeedTolerance) _speed = Math.Max(1, speed.Value);
+        else if (suspect is { } s && speed is { } now && Math.Abs(now - s.Speed) <= SpeedTolerance)
+        {
+            Record.SeekCount--;
+            Record.SkippedMs -= s.SkippedMs;
+            _speed = now;
+        }
+
+        var expected = (long)(elapsed * _speed);
+        if (moved > expected + SeekThresholdMs)
+        {
+            Record.SeekCount++;
+            Record.SkippedMs += moved - expected;
+            if (speed <= MaxPlaybackSpeed) _suspect = (speed.Value, moved - expected);
+        }
+        else if (moved < -SeekThresholdMs)
+        {
+            Record.SeekCount++;
         }
     }
 
