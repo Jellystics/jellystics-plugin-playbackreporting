@@ -19,7 +19,9 @@ public sealed class PlayStore
 
     private static readonly string UpsertSql =
         $"INSERT INTO Plays ({string.Join(",", Cols)}) VALUES ({string.Join(",", Cols.Select(c => "$" + c))}) " +
-        $"ON CONFLICT(Id) DO UPDATE SET {string.Join(",", Cols.Where(c => c != "Id").Select(c => $"{c}=excluded.{c}"))}";
+        $"ON CONFLICT(Id) DO UPDATE SET {string.Join(",", Cols.Where(c => c != "Id").Select(c => $"{c}=excluded.{c}"))} " +
+        // A checkpoint snapshot taken just before a stop can be written after the closed play: it must not reopen it.
+        "WHERE NOT (Plays.State = 'closed' AND excluded.State = 'open')";
 
     private readonly JellysticsDb _db;
 
