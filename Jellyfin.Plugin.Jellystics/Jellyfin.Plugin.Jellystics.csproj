@@ -6,11 +6,22 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
   </PropertyGroup>
-  <ItemGroup>
+  <!-- The released build: net9.0 against Jellyfin 10.11.0, the targetAbi (it also loads on 12.x). -->
+  <ItemGroup Condition="'$(Jellyfin12)' != 'true'">
     <PackageReference Include="Jellyfin.Controller" Version="10.11.0" />
-    <!-- Never above what Jellyfin 10.11.0 (the targetAbi) ships: the server provides these assemblies, and a newer
-         reference does not load. 10.11.0-10.11.4 ship Sqlite 9.0.10. Checked by HostCompatibilityTests. -->
+    <!-- Never above what Jellyfin 10.11.0 ships: the server provides these assemblies, and a newer reference does not
+         load. 10.11.0-10.11.4 ship Sqlite 9.0.10. Checked by HostCompatibilityTests. -->
     <PackageReference Include="Microsoft.Data.Sqlite" Version="9.0.10" />
+  </ItemGroup>
+  <!-- Compatibility build for CI, never released: dotnet test -p:Jellyfin12=true -->
+  <PropertyGroup Condition="'$(Jellyfin12)' == 'true'">
+    <TargetFramework>net10.0</TargetFramework>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(Jellyfin12)' == 'true'">
+    <PackageReference Include="Jellyfin.Controller" Version="12.4.0" />
+    <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.14" />
+  </ItemGroup>
+  <ItemGroup>
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
   </ItemGroup>
   <ItemGroup>

@@ -18,3 +18,13 @@ jobs:
         with:
           node-version: 22
       - run: node --test 'Jellyfin.Plugin.Jellystics.Tests/js/*.test.js'
+
+  # Jellyfin 12 compatibility: compiles and tests the same sources against the 12.x packages. Nothing here is released.
+  jellyfin-12:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - run: dotnet test -p:Jellyfin12=true
