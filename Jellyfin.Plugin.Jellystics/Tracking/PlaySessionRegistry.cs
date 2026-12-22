@@ -8,11 +8,14 @@ public sealed class PlaySessionRegistry
     public static readonly TimeSpan SilentPlayingAfter = TimeSpan.FromMinutes(5);
     public static readonly TimeSpan SilentPausedAfter = TimeSpan.FromMinutes(60);
     public static readonly TimeSpan ClosedKeyMemory = TimeSpan.FromMinutes(2);
+    /// <summary>How long a silent play keeps the streams it replaced on the same device and user from coming back.</summary>
+    public static readonly TimeSpan ReplacementHoldsFor = TimeSpan.FromMinutes(1);
 
     private readonly IClock _clock;
     private readonly object _lock = new();
     private readonly Dictionary<string, (PlayTracker Tracker, string DeviceUser)> _open = new();
     private readonly Dictionary<string, DateTimeOffset> _recentlyClosed = new();
+    private readonly Dictionary<string, string> _replacedBy = new();   // key closed by another start on its device and user → key of that play
 
     public PlaySessionRegistry(IClock clock) => _clock = clock;
 
@@ -41,6 +44,10 @@ public sealed class PlaySessionRegistry
         if (e.Kind == PlayEventKind.Stop && !_open.ContainsKey(key)) return Array.Empty<PlayRecord>();
         // Late events for a play that was just closed must not resurrect it.
         if (e.Kind != PlayEventKind.Start && _recentlyClosed.ContainsKey(key)) return Array.Empty<PlayRecord>();
+        // Two clients can report on one device and user (two browser tabs). The newest play holds the device while it is really
+        // playing: reopening the replaced one at its next report would close this one, and so on, cutting both into fragments.
+        if (e.Kind == PlayEventKind.Progress && _replacedBy.TryGetValue(key, out var by) && _open.TryGetValue(by, out var current)
+            && current.Tracker.IsPlaying && e.At - current.Tracker.Record.LastEventAt <= ReplacementHoldsFor) return Array.Empty<PlayRecord>();
 
         var closed = new List<PlayRecord>();
         PlayRecord? prebuilt = null;
@@ -59,8 +66,12 @@ public sealed class PlaySessionRegistry
                 closed.Add(v.Tracker.Snapshot());
                 _open.Remove(k);
                 _recentlyClosed[k] = _clock.UtcNow;
+                if (k == key) continue;
+                foreach (var older in _replacedBy.Where(r => r.Value == k).Select(r => r.Key).ToList()) _replacedBy[older] = key;
+                _replacedBy[k] = key;
             }
             _recentlyClosed.Remove(key);
+            _replacedBy.Remove(key);
             _open[key] = (new PlayTracker(prebuilt ?? newRecord(), e with { Kind = PlayEventKind.Start }), deviceUserKey);
             return closed;
         }
@@ -94,6 +105,7 @@ public sealed class PlaySessionRegistry
                     // Not remembered as recently closed: a client resuming after silence starts a new play right away.
                 }
             }
+            foreach (var (k, by) in _replacedBy.ToList()) if (!_open.ContainsKey(by)) _replacedBy.Remove(k);
             return closed;
         }
     }
