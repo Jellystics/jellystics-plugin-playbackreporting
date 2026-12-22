@@ -2,5 +2,12 @@
     "$schema": "https://docs.renovatebot.com/renovate-schema.json",
     "extends": [
         "github>jellyfin/.github//renovate-presets/plugin"
+    ],
+    "packageRules": [
+        {
+            "description": "These versions follow the oldest supported server (targetAbi 10.11.0.0), not the latest release: a plugin referencing a newer assembly than the server ships does not load. Raise them by hand together with targetAbi.",
+            "matchPackageNames": ["Jellyfin.Controller", "Jellyfin.Model", "Microsoft.Data.Sqlite"],
+            "enabled": false
+        }
     ]
 }
