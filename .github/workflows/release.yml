@@ -48,6 +48,18 @@ jobs:
           echo "ZIP=$ZIP" >> $GITHUB_ENV
           echo "MD5=$(md5sum "$ZIP" | awk '{print $1}')" >> $GITHUB_ENV
 
+      - name: Create release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: ${{ env.ZIP }}
+          fail_on_unmatched_files: true
+          overwrite_files: true
+          tag_name: v${{ env.VERSION }}
+          name: v${{ env.VERSION }}
+          draft: false
+          prerelease: false
+
+      # Only once the release and its zip exist: the manifest is what Jellyfin servers read, it must never point to a missing file.
       - name: Update and commit manifest.json
         run: |
           git config --global user.name 'github-actions[bot]'
@@ -80,14 +92,3 @@ jobs:
             git commit -m "chore: update manifest for v${VERSION}"
             git push origin master
           fi
-
-      - name: Create release
-        uses: softprops/action-gh-release@v2
-        with:
-          files: ${{ env.ZIP }}
-          fail_on_unmatched_files: true
-          overwrite_files: true
-          tag_name: v${{ env.VERSION }}
-          name: v${{ env.VERSION }}
-          draft: false
-          prerelease: false
