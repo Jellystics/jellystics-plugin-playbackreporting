@@ -54,5 +54,9 @@ internal static class Migrations
         UPDATE version_seq SET value = value + (SELECT COUNT(*) FROM _remap);
         DROP TABLE _remap;
         """,
+        // v3: library events are looked up by item (every removal and re-add, and the whole catalog snapshot).
+        """
+        CREATE INDEX ix_libev_item ON LibraryEvents (ItemId);
+        """,
     };
 }

@@ -10,6 +10,8 @@ public sealed class AnnexStore
 
     public AnnexStore(JellysticsDb db) => _db = db;
 
+    private static readonly TimeSpan RepeatedRemovalWindow = TimeSpan.FromMinutes(1);
+
     // ---- library ----
     public void UpsertLibrary(IReadOnlyCollection<LibraryEventRecord> events) => Write(events, (c, tx, e) =>
     {
@@ -24,6 +26,8 @@ public sealed class AnnexStore
             else if (last?.Kind == "present") e.Id = last.Value.Id;
             else if (last is not null || Exists(c, tx, "LibraryEvents", e.Id)) return false;
         }
+        // One deletion can be seen twice: reported for the item by the server and derived from its folder (RemoveMissingChildren).
+        if (e.Kind == "removed" && LastEvent(c, tx, e.ItemId) is { Kind: "removed" } previous && (e.At - previous.At).Duration() < RepeatedRemovalWindow) return false;
         e.Version = JellysticsDb.NextVersion(c, tx);
         Exec(c, tx,
             "INSERT INTO LibraryEvents (Id,Kind,At,DateCreated,ItemId,ItemType,ItemName,SeriesId,AlbumId,LibraryId,RunTimeTicks,SizeBytes,Version) " +
@@ -34,6 +38,36 @@ public sealed class AnnexStore
             ("$SeriesId", e.SeriesId), ("$AlbumId", e.AlbumId), ("$LibraryId", e.LibraryId), ("$RunTimeTicks", e.RunTimeTicks), ("$SizeBytes", e.SizeBytes), ("$Version", e.Version));
         return true;
     });
+
+    /// <summary>
+    /// Writes a removal for every known item of a series (episodes) or album (tracks) that <paramref name="isGone"/> says left the
+    /// library: Jellyfin 10.11 only reports the deleted folder. Items already marked removed are left alone.
+    /// </summary>
+    public void RemoveMissingChildren(string? seriesId, string? albumId, DateTimeOffset at, Func<string, bool> isGone)
+    {
+        if (seriesId is null && albumId is null) return;
+        var history = new List<LibraryEventRecord>();
+        using (var c = _db.Open())
+        using (var cmd = c.CreateCommand())
+        {
+            var column = seriesId is null ? "AlbumId" : "SeriesId";
+            cmd.CommandText = $"SELECT * FROM LibraryEvents WHERE ItemId IN (SELECT ItemId FROM LibraryEvents WHERE {column} = $p) ORDER BY At, Version";
+            cmd.Parameters.AddWithValue("$p", seriesId ?? albumId);
+            using var r = cmd.ExecuteReader();
+            while (r.Read()) history.Add(MapLibrary(r));
+        }
+
+        var gone = history.GroupBy(e => e.ItemId).Select(g => g.Last()).Where(e => e.Kind != "removed" && isGone(e.ItemId)).ToList();
+        foreach (var e in gone)
+        {
+            e.Id = $"rm-{e.ItemId}-{at.UtcDateTime:yyyyMMddHHmmss}";
+            e.Kind = "removed";
+            e.At = at;
+            e.DateCreated = null;
+        }
+
+        UpsertLibrary(gone);
+    }
 
     public long CountLibrary()
     {
@@ -54,12 +88,14 @@ public sealed class AnnexStore
         return (long)cmd.ExecuteScalar()!;
     }
 
-    public IReadOnlyList<LibraryEventRecord> LibrarySince(long since, int limit) => Read("LibraryEvents", since, limit, r => new LibraryEventRecord
+    public IReadOnlyList<LibraryEventRecord> LibrarySince(long since, int limit) => Read("LibraryEvents", since, limit, MapLibrary);
+
+    private static LibraryEventRecord MapLibrary(SqliteDataReader r) => new()
     {
         Id = (string)r["Id"], Kind = (string)r["Kind"], At = JellysticsDb.ParseIso(r["At"])!.Value, DateCreated = JellysticsDb.ParseIso(r["DateCreated"]), ItemId = (string)r["ItemId"],
         ItemType = S(r, "ItemType"), ItemName = S(r, "ItemName"), SeriesId = S(r, "SeriesId"), AlbumId = S(r, "AlbumId"), LibraryId = S(r, "LibraryId"),
         RunTimeTicks = L(r, "RunTimeTicks"), SizeBytes = L(r, "SizeBytes"), Version = (long)r["Version"],
-    });
+    };
 
     // ---- user data ----
     public void UpsertUserData(IReadOnlyCollection<UserDataEventRecord> events) => Write(events, (c, tx, e) =>
@@ -121,14 +157,14 @@ public sealed class AnnexStore
 
     // ---- helpers ----
     /// <summary>Latest event of an item by time (not Version: migration v2 re-versions old rows).</summary>
-    private static (string Id, string Kind)? LastEvent(SqliteConnection c, SqliteTransaction? tx, string itemId)
+    private static (string Id, string Kind, DateTimeOffset At)? LastEvent(SqliteConnection c, SqliteTransaction? tx, string itemId)
     {
         using var cmd = c.CreateCommand();
         cmd.Transaction = tx;
-        cmd.CommandText = "SELECT Id, Kind FROM LibraryEvents WHERE ItemId = $i ORDER BY At DESC, Version DESC LIMIT 1";
+        cmd.CommandText = "SELECT Id, Kind, At FROM LibraryEvents WHERE ItemId = $i ORDER BY At DESC, Version DESC LIMIT 1";
         cmd.Parameters.AddWithValue("$i", itemId);
         using var r = cmd.ExecuteReader();
-        return r.Read() ? (r.GetString(0), r.GetString(1)) : null;
+        return r.Read() ? (r.GetString(0), r.GetString(1), JellysticsDb.ParseIso(r.GetString(2))!.Value) : null;
     }
 
     private void Write<T>(IReadOnlyCollection<T> rows, Func<SqliteConnection, SqliteTransaction, T, bool> write)

@@ -57,12 +57,31 @@ public sealed class LibraryCollector : IHostedService
 
     private void OnRemoved(object? sender, ItemChangeEventArgs e) => Safe(() =>
     {
-        if (!IsKept(e.Item)) return;
         var now = _clock.UtcNow;
-        var rec = ToRecord(e.Item, "removed", now);
-        rec.Id = $"rm-{rec.ItemId}-{now:yyyyMMddHHmmss}";
-        _queue.Enqueue(() => _store.UpsertLibrary(new[] { rec }));
+        if (IsKept(e.Item))
+        {
+            var rec = ToRecord(e.Item, "removed", now);
+            rec.Id = $"rm-{rec.ItemId}-{now:yyyyMMddHHmmss}";
+            _queue.Enqueue(() => _store.UpsertLibrary(new[] { rec }));
+        }
+
+        RemoveChildrenOf(e.Item, now);
     });
+
+    /// <summary>
+    /// Jellyfin 10.11 raises ItemRemoved for a deleted folder only, not for what was inside it (12.x raises both). For a series,
+    /// season or album, the known episodes / tracks that are no longer in the library are recorded as removed too. A season is
+    /// matched through its series: the lookup keeps the episodes of the other seasons.
+    /// </summary>
+    private void RemoveChildrenOf(BaseItem folder, DateTimeOffset at)
+    {
+        var series = folder switch { Series s => s.Id, Season s => s.SeriesId, _ => Guid.Empty };
+        var seriesId = series == Guid.Empty ? null : series.ToString("N");
+        var albumId = folder is MusicAlbum ? folder.Id.ToString("N") : null;
+        if (seriesId is null && albumId is null) return;
+        // Queued behind the removals the server reports itself, so those are seen as already recorded.
+        _queue.Enqueue(() => _store.RemoveMissingChildren(seriesId, albumId, at, id => _library.GetItemById(Guid.Parse(id)) is null));
+    }
 
     /// <summary>
     /// First-run catalog snapshot: runs on a background task (reads), pages the library by 1000 and enqueues each batch as a single write.
