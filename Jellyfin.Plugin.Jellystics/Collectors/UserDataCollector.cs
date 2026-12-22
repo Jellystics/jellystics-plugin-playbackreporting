@@ -1,4 +1,3 @@
-using System.Collections.Concurrent;
 using Jellyfin.Plugin.Jellystics.Models;
 using Jellyfin.Plugin.Jellystics.Storage;
 using Jellyfin.Plugin.Jellystics.Tracking;
@@ -25,6 +24,11 @@ internal static class UserDataRules
         {
             case UserDataSaveReason.PlaybackFinished:
                 if (played && (!known || !before.Played)) yield return "played";
+                break;
+            case UserDataSaveReason.PlaybackProgress:
+                // Jellyfin sets Played on the first report past MaxResumePct (~90%) and saves it as progress: this is where the
+                // change is visible, PlaybackFinished then sees nothing new. Unknown prior state: stay silent.
+                if (played && known && !before.Played) yield return "played";
                 break;
             case UserDataSaveReason.PlaybackStart:
                 if (played && (!known || !before.Played)) yield return "played";
@@ -58,7 +62,7 @@ public sealed class UserDataCollector : IHostedService
     private readonly WriteQueue _queue;
     private readonly IClock _clock;
     private readonly ILogger<UserDataCollector> _logger;
-    private readonly ConcurrentDictionary<(Guid User, Guid Item), (bool Played, bool Fav)> _cache = new();
+    private readonly Dictionary<(Guid User, Guid Item), (bool Played, bool Fav)> _cache = new();
 
     public UserDataCollector(IUserDataManager userData, AnnexStore store, WriteQueue queue, IClock clock, ILogger<UserDataCollector> logger)
     {
@@ -74,10 +78,17 @@ public sealed class UserDataCollector : IHostedService
         try
         {
             var key = (e.UserId, e.Item.Id);
-            var known = _cache.TryGetValue(key, out var before);
             var played = e.UserData.Played;
             var fav = e.UserData.IsFavorite;
-            _cache[key] = (played, fav);
+            bool known;
+            (bool Played, bool Fav) before;
+            // Read and replace in one step: a progress and a stop report can be saved on two threads at once, and only one of them
+            // may see the change.
+            lock (_cache)
+            {
+                known = _cache.TryGetValue(key, out before);
+                _cache[key] = (played, fav);
+            }
 
             var kinds = UserDataRules.Decide(e.SaveReason, played, fav, known, before).ToList();
             if (kinds.Count == 0) return;

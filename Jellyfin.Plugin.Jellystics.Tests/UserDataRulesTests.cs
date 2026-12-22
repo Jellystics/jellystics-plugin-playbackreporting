@@ -55,12 +55,20 @@ public class UserDataRulesTests
     }
 
     [Fact]
-    public void ProgressNeverEmits() => Assert.Empty(D(UserDataSaveReason.PlaybackProgress, true, true, (false, false)));
+    public void ProgressEmitsPlayedWhenTheFlagFlips() => Assert.Equal(new[] { "played" }, D(UserDataSaveReason.PlaybackProgress, true, true, (false, false)));
+
+    [Fact]
+    public void ProgressEmitsNothingElse()
+    {
+        Assert.Empty(D(UserDataSaveReason.PlaybackProgress, true, true, (true, false)));
+        Assert.Empty(D(UserDataSaveReason.PlaybackProgress, false, false, (true, false)));
+        Assert.Empty(D(UserDataSaveReason.PlaybackProgress, true, true, null));   // unknown prior state: stay silent
+    }
 
     [Fact]
     public void ReplayOfAPlayedResumableItemEmitsUnplayedAtStartThenPlayedAtFinish()
     {
-        // Jellyfin 10.11: Start saves Played=false for resumable video, Finished saves Played=true.
+        // Jellyfin 10.11: Start saves Played=false for resumable video, a later save brings Played=true back.
         Assert.Equal(new[] { "unplayed" }, D(UserDataSaveReason.PlaybackStart, false, false, (true, false)));
         Assert.Equal(new[] { "played" }, D(UserDataSaveReason.PlaybackFinished, true, false, (false, false)));
         Assert.Empty(D(UserDataSaveReason.PlaybackStart, false, false, null));   // unknown prior state: stay silent
