@@ -2,7 +2,7 @@
 
 <p align="center"><img src="assets/logo.png" width="128" alt="Jellystics"></p>
 
-Jellyfin 10.11 plugin that records every playback precisely from server events (real watch time, pauses, seeks, audio/subtitle tracks, transcoding), keeps the full history in its own SQLite database, imports the official Playback Reporting history, and serves it to Jellystics through a cursor-based sync API.
+Jellyfin 10.11 (and 12.x) plugin that records every playback precisely from server events (real watch time, pauses, seeks, audio/subtitle tracks, transcoding), keeps the full history in its own SQLite database, imports the official Playback Reporting history, and serves it to Jellystics through a cursor-based sync API.
 
 ## Install
 
@@ -35,6 +35,7 @@ Every Jellyfin user gets a "My statistics" entry in the avatar menu (2nd, after 
 Requires the Nix dev shell (`nix develop`, or direnv): dotnet 9, node, go-task, docker, sqlite.
 
 - `task test` runs the unit tests (xUnit, then `node --test` for the pure helpers of `client.js`).
+- The released dll is built for net9.0 against Jellyfin 10.11.0 and must not reference anything newer than that server ships (a test checks it). `dotnet test -p:Jellyfin12=true` (needs the .NET 10 SDK) builds and tests the same sources against Jellyfin 12, as CI does.
 - `task build` builds the plugin, copies the dll to `config/plugins/Jellystics/` and restarts the dev Jellyfin (`docker compose up -d`, http://localhost:8097, container `jellystics-plugin-jellyfin`). `config/` and `media/` are git-ignored.
 
 ### Manual end-to-end check
