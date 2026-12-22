@@ -2,7 +2,7 @@
 name: "Jellystics"
 guid: "7f3c2a1e-9b84-4d6f-a2c5-3e1b8d9f6a40"
 imageUrl: "https://raw.githubusercontent.com/Jellystics/jellystics-plugin-playbackreporting/master/assets/logo.png"
-version: "0.1.0.0"
+version: "0.3.1.0"
 targetAbi: "10.11.0.0"
 framework: "net9.0"
 owner: "Jellystics"
@@ -11,4 +11,8 @@ description: "Records every playback from Jellyfin events (real watch time, paus
 category: "General"
 artifacts:
   - "Jellyfin.Plugin.Jellystics.dll"
-changelog: "- Initial collector"
+changelog: |
+  - Fix the plugin failing to load on Jellyfin 10.11.0-10.11.4
+  - Record automatic played marks, and removals of items deleted with their series, season or album
+  - No longer count 1.75x/2x playback as seeking; keep two streams on one device from fragmenting each other
+  - A late checkpoint can no longer reopen a stopped play
